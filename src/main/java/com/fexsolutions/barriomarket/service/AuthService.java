@@ -7,6 +7,7 @@ import com.fexsolutions.barriomarket.repository.CategoriaRepository;
 import com.fexsolutions.barriomarket.repository.UsuarioRepository;
 import com.fexsolutions.barriomarket.security.JwtService;
 import com.fexsolutions.barriomarket.security.LoginThrottle;
+import com.fexsolutions.barriomarket.security.TelefonoCrypto;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +16,6 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.fexsolutions.barriomarket.security.LoginThrottle;
 import com.fexsolutions.barriomarket.exception.DemasiadosIntentosException;
 import java.util.List;
 
@@ -32,10 +32,13 @@ public class AuthService {
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final LoginThrottle throttle;
+    private final TelefonoCrypto crypto;
 
     @Transactional
     public AuthResponse registrar(RegistroRequest req) {
-        if (usuarios.existsByTelefono(req.telefono())) {
+        String telefono = req.telefono().trim();
+        String hash = crypto.hash(telefono);
+        if (usuarios.existsByTelefonoHash(hash)) {
             throw new IllegalStateException("Ese teléfono ya está registrado");
         }
         String email = StringUtils.trimToNull(req.email());
@@ -45,7 +48,8 @@ public class AuthService {
 
         Usuario u = new Usuario();
         u.setNombre(req.nombre().trim());
-        u.setTelefono(req.telefono());
+        u.setTelefono(telefono);
+        u.setTelefonoHash(hash);
         u.setEmail(email);
         u.setPasswordHash(encoder.encode(req.password()));
         u = usuarios.save(u);
@@ -68,7 +72,7 @@ public class AuthService {
             throw new DemasiadosIntentosException("Demasiados intentos fallidos. Intenta de nuevo en unos minutos");
         }
 
-        Usuario u = usuarios.findByTelefonoAndDeletedAtIsNull(clave)
+        Usuario u = usuarios.findByTelefonoHashAndDeletedAtIsNull(crypto.hash(clave))
                 .filter(x -> encoder.matches(req.password(), x.getPasswordHash()))
                 .orElseThrow(() -> {
                     throttle.registrarFallo(clave);

@@ -9,6 +9,7 @@ import com.fexsolutions.barriomarket.repository.CategoriaRepository;
 import com.fexsolutions.barriomarket.repository.UsuarioRepository;
 import com.fexsolutions.barriomarket.security.JwtService;
 import com.fexsolutions.barriomarket.security.LoginThrottle;
+import com.fexsolutions.barriomarket.security.TelefonoCrypto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,17 +33,21 @@ import static org.mockito.Mockito.when;
 class AuthServiceTest {
 
     private static final String TELEFONO = "987654321";
+    // Clave de PRUEBA (32 bytes en Base64). No es la clave real del sistema.
+    private static final String CLAVE_PRUEBA = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
     @Mock UsuarioRepository usuarios;
     @Mock CategoriaRepository categorias;
     @Mock PasswordEncoder encoder;
     @Mock JwtService jwt;
     @Mock LoginThrottle throttle;
+    private final TelefonoCrypto crypto = new TelefonoCrypto(CLAVE_PRUEBA);
+    private final String hashTel = crypto.hash(TELEFONO);
     private AuthService service;
 
     @BeforeEach
     void preparar() {
-        service = new AuthService(usuarios, categorias, encoder, jwt, throttle);
+        service = new AuthService(usuarios, categorias, encoder, jwt, throttle, crypto);
     }
 
     private Usuario usuario() {
@@ -50,13 +55,14 @@ class AuthServiceTest {
         u.setId(1);
         u.setNombre("Fernando");
         u.setTelefono(TELEFONO);
+        u.setTelefonoHash(hashTel);
         u.setPasswordHash("HASH");
         return u;
     }
 
     @Test
     void registrarGuardaElHashYNuncaLaClaveEnClaro() {
-        when(usuarios.existsByTelefono(TELEFONO)).thenReturn(false);
+        when(usuarios.existsByTelefonoHash(hashTel)).thenReturn(false);
         when(encoder.encode("clave12345")).thenReturn("HASH");
         when(usuarios.save(any(Usuario.class))).thenAnswer(i -> {
             Usuario u = i.getArgument(0);
@@ -71,6 +77,24 @@ class AuthServiceTest {
         verify(usuarios).save(cap.capture());
         assertThat(cap.getValue().getPasswordHash()).isEqualTo("HASH");
         assertThat(r.token()).isEqualTo("tok");
+    }
+
+    @Test
+    void registrarGuardaLaHuellaDelTelefonoYNoElTelefonoComoHuella() {
+        when(encoder.encode(any())).thenReturn("HASH");
+        when(usuarios.save(any(Usuario.class))).thenAnswer(i -> {
+            Usuario u = i.getArgument(0);
+            u.setId(1);
+            return u;
+        });
+
+        service.registrar(new RegistroRequest("Fernando", TELEFONO, null, "clave12345"));
+
+        ArgumentCaptor<Usuario> cap = ArgumentCaptor.forClass(Usuario.class);
+        verify(usuarios).save(cap.capture());
+        assertThat(cap.getValue().getTelefono()).isEqualTo(TELEFONO);
+        assertThat(cap.getValue().getTelefonoHash()).isEqualTo(hashTel);
+        assertThat(cap.getValue().getTelefonoHash()).isNotEqualTo(TELEFONO);
     }
 
     @Test
@@ -89,7 +113,7 @@ class AuthServiceTest {
 
     @Test
     void registrarConTelefonoRepetidoFalla() {
-        when(usuarios.existsByTelefono(TELEFONO)).thenReturn(true);
+        when(usuarios.existsByTelefonoHash(hashTel)).thenReturn(true);
 
         assertThatThrownBy(() -> service.registrar(new RegistroRequest("Otro", TELEFONO, null, "clave12345")))
                 .isInstanceOf(IllegalStateException.class);
@@ -106,7 +130,7 @@ class AuthServiceTest {
 
     @Test
     void loginConTelefonoInexistenteRegistraElFallo() {
-        when(usuarios.findByTelefonoAndDeletedAtIsNull(TELEFONO)).thenReturn(Optional.empty());
+        when(usuarios.findByTelefonoHashAndDeletedAtIsNull(hashTel)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.login(new LoginRequest(TELEFONO, "x")))
                 .isInstanceOf(BadCredentialsException.class);
@@ -115,7 +139,7 @@ class AuthServiceTest {
 
     @Test
     void loginConClaveIncorrectaRegistraElFallo() {
-        when(usuarios.findByTelefonoAndDeletedAtIsNull(TELEFONO)).thenReturn(Optional.of(usuario()));
+        when(usuarios.findByTelefonoHashAndDeletedAtIsNull(hashTel)).thenReturn(Optional.of(usuario()));
         when(encoder.matches("mala", "HASH")).thenReturn(false);
 
         assertThatThrownBy(() -> service.login(new LoginRequest(TELEFONO, "mala")))
@@ -125,7 +149,7 @@ class AuthServiceTest {
 
     @Test
     void loginCorrectoDevuelveTokenYLimpiaLosIntentos() {
-        when(usuarios.findByTelefonoAndDeletedAtIsNull(TELEFONO)).thenReturn(Optional.of(usuario()));
+        when(usuarios.findByTelefonoHashAndDeletedAtIsNull(hashTel)).thenReturn(Optional.of(usuario()));
         when(encoder.matches("clave12345", "HASH")).thenReturn(true);
         when(jwt.generar(1)).thenReturn("tok");
 
