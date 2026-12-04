@@ -13,7 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
+import static org.mockito.Mockito.never;
 import java.math.BigDecimal;
 import java.util.Optional;
 
@@ -106,6 +106,20 @@ class StockServiceTest {
         assertThat(r.stock()).isEqualByComparingTo("0");
         assertThat(r.estado()).isEqualTo("rojo");
     }
+
+    @Test
+    void ajusteConValorNegativoFallaYNoModificaNiGuardaNada() {
+        productoEncontrado();
+
+        assertThatThrownBy(() -> service.ajustar(USUARIO, 10, ajuste("ajuste", "-1")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("negativo");
+
+        assertThat(producto.getStock()).isEqualByComparingTo("5");
+        verify(productos, never()).save(any(Producto.class));
+        verifyNoInteractions(historial);
+    }
+
 
     @Test
     void reposicionConCantidadCeroEsInvalida() {

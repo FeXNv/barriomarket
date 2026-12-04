@@ -124,6 +124,24 @@ class ProductoServiceTest {
         assertThat(r.estado()).isEqualTo("rojo");
     }
 
+
+    @Test
+    void actualizarSincronizaLosRecordatoriosConElNuevoMinimo() {
+        when(productos.findByIdAndIdUsuarioAndDeletedAtIsNull(10, USUARIO)).thenReturn(Optional.of(existente("5")));
+        when(categorias.existsByIdAndIdUsuario(1, USUARIO)).thenReturn(true);
+        when(productos.save(any(Producto.class))).thenAnswer(i -> i.getArgument(0));
+
+        ProductoRequest cambio = new ProductoRequest("Arroz", 1, new BigDecimal("4.50"),
+                new BigDecimal("5"), "kg", new BigDecimal("10"));
+
+        ProductoResponse r = service.actualizar(USUARIO, 10, cambio);
+
+        assertThat(r.estado()).isEqualTo("amarillo");
+        verify(recordatorios).sincronizar(org.mockito.ArgumentMatchers.argThat(
+                p -> p.getStockMinimo().compareTo(new BigDecimal("10")) == 0));
+    }
+
+
     @Test
     void eliminarMarcaDeletedAtSinBorrarLaFila() {
         Producto p = existente("5");

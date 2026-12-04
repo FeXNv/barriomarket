@@ -55,6 +55,10 @@ public class StockService {
     /** Único punto del sistema que cambia el stock (lo reutilizará el Modo Caja). */
     @Transactional
     public void aplicarCambio(Producto p, BigDecimal nuevoStock, String tipoMovimiento, Integer idUsuario) {
+        if (nuevoStock.signum() < 0) {
+            throw new IllegalArgumentException("El stock no puede ser negativo");
+        }
+        
         boolean fraccion = nuevoStock.stripTrailingZeros().scale() > 0;
         if ("unidad".equals(p.getUnidadMedida()) && fraccion) {
             throw new IllegalArgumentException("Los productos por unidad solo admiten stock entero");

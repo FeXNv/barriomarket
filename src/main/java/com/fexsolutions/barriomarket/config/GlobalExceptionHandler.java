@@ -6,11 +6,17 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 
 import com.fexsolutions.barriomarket.exception.DemasiadosIntentosException;
 import com.fexsolutions.barriomarket.exception.NoEncontradoException;
 import java.util.Map;
 
+
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -40,6 +46,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoEncontradoException.class)
     public ResponseEntity<Map<String, String>> noEncontrado(NoEncontradoException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", ex.getMessage()));
+    }
+
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, String>> inesperado(Exception ex) throws Exception {
+        if (ex instanceof AccessDeniedException || ex instanceof AuthenticationException) {
+            throw ex;
+        }
+        if (ex instanceof ErrorResponse er) {
+            return ResponseEntity.status(er.getStatusCode()).body(Map.of("error", "Solicitud no válida"));
+        }
+        log.error("Error inesperado", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("error", "Error interno. Intenta de nuevo más tarde."));
     }
 
     @ExceptionHandler(DemasiadosIntentosException.class)
